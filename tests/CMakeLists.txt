@@ -7,6 +7,7 @@ set_tests_properties(abi_drop_in PROPERTIES
 
 add_executable(differential_test differential_test.cpp)
 target_link_libraries(differential_test PRIVATE dl)
+target_include_directories(differential_test PRIVATE ..)
 target_compile_definitions(differential_test PRIVATE
     NEW_LIBFEC="$<TARGET_FILE:fec_shared>"
     REFERENCE_LIBFEC="${REFERENCE_FEC_LIBRARY}"
