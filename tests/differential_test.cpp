@@ -8,6 +8,8 @@
 #include <cstring>
 #include <vector>
 
+#include "encode_rs_char_impl.hpp"
+
 namespace {
 
 using Init = void *(*)(int, int, int, int, int, int);
@@ -96,7 +98,7 @@ void fill_data(std::vector<unsigned char>& data, int pattern, int mask)
 }
 
 void check_params(const Api& reference, const Api& candidate,
-        const Params& p)
+        const Params& p, Encode template_encode = nullptr)
 {
     void *old_rs = reference.init(p.symsize, p.gfpoly, p.fcr, p.prim,
         p.roots, p.pad);
@@ -117,12 +119,19 @@ void check_params(const Api& reference, const Api& candidate,
         std::vector<unsigned char> data(data_symbols);
         std::vector<unsigned char> old_parity(p.roots, 0xa5);
         std::vector<unsigned char> new_parity(p.roots, 0x5a);
+        std::vector<unsigned char> template_parity(p.roots, 0x3c);
         fill_data(data, pattern, mask);
 
         reference.encode(old_rs, data.data(), old_parity.data());
         candidate.encode(new_rs, data.data(), new_parity.data());
         if (old_parity != new_parity) {
             fail("parity differs", p, pattern);
+        }
+        if (template_encode != nullptr) {
+            template_encode(new_rs, data.data(), template_parity.data());
+            if (old_parity != template_parity) {
+                fail("template parity differs", p, pattern);
+            }
         }
 
         std::vector<unsigned char> expected(data);
@@ -153,6 +162,17 @@ void check_params(const Api& reference, const Api& candidate,
     candidate.free(new_rs);
 }
 
+template <int Roots>
+void check_template_params(const Api& reference, const Api& candidate,
+        const Params& p)
+{
+    if (p.roots != Roots) {
+        fail("template roots differ", p, -1);
+    }
+    check_params(reference, candidate, p,
+        libfec_cpp::encode_rs_char_fixed<Roots>);
+}
+
 }  // namespace
 
 int main()
@@ -166,13 +186,39 @@ int main()
                 {8, 0x11d, 17, 1, root, 3});
         }
     }
-    check_params(reference, candidate, {8, 0x187, 112, 11, 32, 0});
-    check_params(reference, candidate, {7, 0x89, 0, 1, 16, 7});
-    check_params(reference, candidate, {6, 0x43, 0, 1, 8, 3});
-    check_params(reference, candidate, {5, 0x25, 0, 1, 4, 2});
-    check_params(reference, candidate, {4, 0x13, 0, 1, 2, 1});
-    check_params(reference, candidate, {3, 0x0b, 0, 1, 2, 0});
-    check_params(reference, candidate, {2, 0x07, 0, 1, 1, 0});
+    check_template_params<1>(reference, candidate,
+        {8, 0x11d, 0, 1, 1, 0});
+    check_template_params<2>(reference, candidate,
+        {8, 0x11d, 0, 1, 2, 0});
+    check_template_params<4>(reference, candidate,
+        {8, 0x11d, 0, 1, 4, 0});
+    check_template_params<8>(reference, candidate,
+        {8, 0x11d, 0, 1, 8, 0});
+    check_template_params<16>(reference, candidate,
+        {8, 0x11d, 0, 1, 16, 0});
+    check_template_params<32>(reference, candidate,
+        {8, 0x11d, 0, 1, 32, 0});
+    check_template_params<64>(reference, candidate,
+        {8, 0x11d, 0, 1, 64, 0});
+    check_template_params<128>(reference, candidate,
+        {8, 0x11d, 0, 1, 128, 0});
+    check_template_params<254>(reference, candidate,
+        {8, 0x11d, 0, 1, 254, 0});
+
+    check_template_params<32>(reference, candidate,
+        {8, 0x187, 112, 11, 32, 0});
+    check_template_params<16>(reference, candidate,
+        {7, 0x89, 0, 1, 16, 7});
+    check_template_params<8>(reference, candidate,
+        {6, 0x43, 0, 1, 8, 3});
+    check_template_params<4>(reference, candidate,
+        {5, 0x25, 0, 1, 4, 2});
+    check_template_params<2>(reference, candidate,
+        {4, 0x13, 0, 1, 2, 1});
+    check_template_params<2>(reference, candidate,
+        {3, 0x0b, 0, 1, 2, 0});
+    check_template_params<1>(reference, candidate,
+        {2, 0x07, 0, 1, 1, 0});
 
     const std::array<Params, 8> invalid = {{
         {-1, 0x11d, 0, 1, 2, 0},

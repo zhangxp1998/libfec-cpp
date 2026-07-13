@@ -3,9 +3,13 @@
 This repository keeps the complete C ABI of Phil Karn's libfec while replacing
 the generic 8-bit `encode_rs_char()` implementation with C++17.
 
-The encoder remains fully runtime-configurable: `symsize`, `gfpoly`, `fcr`,
-`prim`, `nroots`, and `pad` are all taken from `init_rs_char()`. There are no
-roots-specific templates, switches, intrinsics, or handwritten assembly.
+The shared-library encoder remains fully runtime-configurable: `symsize`,
+`gfpoly`, `fcr`, `prim`, `nroots`, and `pad` are all taken from
+`init_rs_char()`. It contains no roots-specific switches, intrinsics, or
+handwritten assembly. The repository also contains a generic header-only
+fixed-roots implementation for experiments; the tests and benchmark
+instantiate only the root counts they use for a controlled comparison. This
+internal header is not installed because it relies on the private codec layout.
 
 The main optimizations are:
 
@@ -31,7 +35,8 @@ Tests include:
 - a C program linked once against the system libfec and run unchanged with the
   new `libfec.so.0` through `LD_LIBRARY_PATH`;
 - differential parity and correction checks against the system library across
-  multiple fields, generator polynomials, roots, padding, and data patterns;
+  multiple fields, generator polynomials, roots, padding, and data patterns,
+  including the fixed-roots template instances;
 - exact ELF export-surface and SONAME comparison.
 
 Run the standalone encoder benchmark with:
