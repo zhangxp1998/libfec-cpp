@@ -1,4 +1,4 @@
-foreach(variable NEW_LIBRARY REFERENCE_LIBRARY NM READELF)
+foreach(variable NEW_LIBRARY NM READELF)
     if(NOT DEFINED ${variable})
         message(FATAL_ERROR "${variable} is required")
     endif()
@@ -33,11 +33,11 @@ function(read_exports library output_variable)
     set(${output_variable} "${exports}" PARENT_SCOPE)
 endfunction()
 
-read_exports("${REFERENCE_LIBRARY}" reference_exports)
 read_exports("${NEW_LIBRARY}" new_exports)
-if(NOT new_exports STREQUAL reference_exports)
+set(expected_exports decode_rs_char encode_rs_char free_rs_char init_rs_char)
+if(NOT new_exports STREQUAL expected_exports)
     message(FATAL_ERROR
-        "exported ABI differs\nreference: ${reference_exports}\nnew: ${new_exports}")
+        "exported ABI differs\nexpected: ${expected_exports}\nnew: ${new_exports}")
 endif()
 
 foreach(symbol IN LISTS new_exports)

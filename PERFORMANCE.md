@@ -4,7 +4,7 @@ The benchmark compares three implementations of the same Reed-Solomon
 recurrence:
 
 1. the system `libfec.so.0` C encoder;
-2. this repository's ABI-compatible runtime-roots C++ encoder;
+2. this repository's libfec RS-char ABI-compatible runtime-roots C++ encoder;
 3. the same C++ core instantiated with `Roots` as a template parameter.
 
 The runtime and template paths share the same feedback-major product table and
@@ -12,7 +12,7 @@ forward sliding window. The template changes only whether the root count is
 known at compile time. The template is header-only and has no pre-instantiated
 root list or runtime dispatch table; benchmark call sites instantiate only the
 root counts they measure. It is not exported by `libfec.so`, so the shared
-library's legacy C ABI remains unchanged.
+library's four-function RS-char C ABI remains unchanged.
 
 ## Methodology
 

@@ -1,4 +1,5 @@
 add_executable(encode_benchmark encode_benchmark.cpp)
+add_dependencies(encode_benchmark fec_shared)
 target_link_libraries(encode_benchmark PRIVATE dl)
 target_include_directories(encode_benchmark PRIVATE ..)
 target_compile_definitions(encode_benchmark PRIVATE

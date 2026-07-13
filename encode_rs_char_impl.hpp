@@ -13,8 +13,7 @@
 #include <cstddef>
 #include <cstring>
 
-#include "char.h"
-#include "rs-common.h"
+#include "rs_char_private.hpp"
 
 namespace libfec_cpp {
 

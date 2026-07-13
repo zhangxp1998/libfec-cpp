@@ -207,6 +207,114 @@ void check_invalid_roots(const Api& candidate)
     candidate.free(p);
 }
 
+void check_erasures(const Api& reference, const Api& candidate,
+        const Params& p, int erasure_count, int unknown_errors)
+{
+    void *old_rs = reference.init(p.symsize, p.gfpoly, p.fcr, p.prim,
+        p.roots, p.pad);
+    void *new_rs = candidate.init(p.symsize, p.gfpoly, p.fcr, p.prim,
+        p.roots, p.pad);
+    if (old_rs == nullptr || new_rs == nullptr) {
+        fail("erasure init failed", p, -1);
+    }
+
+    const int nn = (1 << p.symsize) - 1;
+    const int data_symbols = nn - p.roots - p.pad;
+    const int mask = nn;
+    std::vector<unsigned char> expected(data_symbols);
+    std::vector<unsigned char> parity(p.roots);
+    fill_data(expected, 7, mask);
+    reference.encode(old_rs, expected.data(), parity.data());
+    expected.insert(expected.end(), parity.begin(), parity.end());
+
+    std::vector<unsigned char> old_word(expected);
+    std::vector<unsigned char> new_word(expected);
+    std::vector<int> old_erasures(p.roots, -1);
+    std::vector<int> new_erasures(p.roots, -1);
+    for (int i = 0; i < erasure_count; ++i) {
+        const int position = static_cast<int>(
+            (static_cast<size_t>(i) * 71u + 5u) % expected.size());
+        old_erasures[i] = position;
+        new_erasures[i] = position;
+        const unsigned char delta = static_cast<unsigned char>(
+            (0x29u + static_cast<unsigned int>(i) * 13u) & mask);
+        old_word[position] ^= delta == 0 ? 1 : delta;
+        new_word[position] ^= delta == 0 ? 1 : delta;
+    }
+    for (int i = 0; i < unknown_errors; ++i) {
+        const size_t position =
+            (static_cast<size_t>(i) * 67u + 37u) % expected.size();
+        const unsigned char delta = static_cast<unsigned char>(
+            (0x53u + static_cast<unsigned int>(i) * 19u) & mask);
+        old_word[position] ^= delta == 0 ? 1 : delta;
+        new_word[position] ^= delta == 0 ? 1 : delta;
+    }
+
+    const int old_result = reference.decode(old_rs, old_word.data(),
+        old_erasures.data(), erasure_count);
+    const int new_result = candidate.decode(new_rs, new_word.data(),
+        new_erasures.data(), erasure_count);
+    if (old_result != new_result || old_word != new_word ||
+            old_word != expected || old_erasures != new_erasures) {
+        fail("erasure decode differs", p, erasure_count);
+    }
+
+    reference.free(old_rs);
+    candidate.free(new_rs);
+}
+
+void check_uncorrectable(const Api& reference, const Api& candidate)
+{
+    const Params p = {8, 0x11d, 0, 1, 2, 0};
+    void *old_rs = reference.init(8, 0x11d, 0, 1, 2, 0);
+    void *new_rs = candidate.init(8, 0x11d, 0, 1, 2, 0);
+    if (old_rs == nullptr || new_rs == nullptr) {
+        fail("uncorrectable init failed", p, -1);
+    }
+
+    std::vector<unsigned char> expected(253);
+    std::array<unsigned char, 2> parity = {};
+    fill_data(expected, 6, 255);
+    reference.encode(old_rs, expected.data(), parity.data());
+    expected.insert(expected.end(), parity.begin(), parity.end());
+    std::vector<unsigned char> old_word(expected);
+    std::vector<unsigned char> new_word(expected);
+    old_word[3] ^= 0x41;
+    old_word[193] ^= 0x82;
+    new_word[3] ^= 0x41;
+    new_word[193] ^= 0x82;
+
+    const int old_result = reference.decode(old_rs, old_word.data(),
+        nullptr, 0);
+    const int new_result = candidate.decode(new_rs, new_word.data(),
+        nullptr, 0);
+    if (old_result != new_result || old_word != new_word) {
+        fail("uncorrectable decode differs", p, -1);
+    }
+
+    reference.free(old_rs);
+    candidate.free(new_rs);
+}
+
+void check_zero_roots(const Api& candidate)
+{
+    void *rs = candidate.init(8, 0x11d, 0, 1, 0, 0);
+    if (rs == nullptr) {
+        std::fprintf(stderr, "zero-roots init failed\n");
+        std::exit(1);
+    }
+    std::array<unsigned char, 255> data = {};
+    const auto expected = data;
+    std::array<unsigned char, 1> parity = {0xa5};
+    candidate.encode(rs, data.data(), parity.data());
+    const int result = candidate.decode(rs, data.data(), nullptr, 0);
+    if (result != 0 || data != expected || parity[0] != 0xa5) {
+        std::fprintf(stderr, "zero-roots behavior differs\n");
+        std::exit(1);
+    }
+    candidate.free(rs);
+}
+
 }  // namespace
 
 int main()
@@ -214,6 +322,7 @@ int main()
     const Api reference = load_api(REFERENCE_LIBFEC);
     const Api candidate = load_api(NEW_LIBFEC);
     check_invalid_roots(candidate);
+    check_zero_roots(candidate);
     for (int root = 1; root < 255; ++root) {
         check_params(reference, candidate, {8, 0x11d, 0, 1, root, 0});
         if (root < 128 && root % 7 == 0) {
@@ -254,6 +363,14 @@ int main()
         {3, 0x0b, 0, 1, 2, 0});
     check_template_params<1>(reference, candidate,
         {2, 0x07, 0, 1, 1, 0});
+
+    check_erasures(reference, candidate,
+        {8, 0x11d, 0, 1, 4, 0}, 4, 0);
+    check_erasures(reference, candidate,
+        {8, 0x11d, 0, 1, 8, 3}, 2, 3);
+    check_erasures(reference, candidate,
+        {7, 0x89, 0, 1, 8, 7}, 3, 2);
+    check_uncorrectable(reference, candidate);
 
     const std::array<Params, 8> invalid = {{
         {-1, 0x11d, 0, 1, 2, 0},
