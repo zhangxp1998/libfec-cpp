@@ -20,6 +20,7 @@ struct rs {
   int prim;       /* Primitive element, index form */
   int iprim;      /* prim-th root of 1, index form */
   int pad;        /* Padding bytes in shortened block */
+  data_t *encode_lut; /* feedback-major encoder product table */
 };
 
 static inline int modnn(struct rs *rs,int x){

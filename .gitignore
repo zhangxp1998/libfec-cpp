@@ -13,3 +13,5 @@
 /vtest615
 /sumsq_test
 /peaktest
+/build/
+/build-*/

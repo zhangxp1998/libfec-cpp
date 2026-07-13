@@ -1,0 +1,195 @@
+#include <dlfcn.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+namespace {
+
+using Init = void *(*)(int, int, int, int, int, int);
+using Encode = void (*)(void *, unsigned char *, unsigned char *);
+using Decode = int (*)(void *, unsigned char *, int *, int);
+using Free = void (*)(void *);
+
+struct Api {
+    void *library;
+    Init init;
+    Encode encode;
+    Decode decode;
+    Free free;
+};
+
+struct Params {
+    int symsize;
+    int gfpoly;
+    int fcr;
+    int prim;
+    int roots;
+    int pad;
+};
+
+template <typename Function>
+Function load_symbol(void *library, const char *name)
+{
+    void *symbol = dlsym(library, name);
+    if (symbol == nullptr) {
+        std::fprintf(stderr, "missing symbol %s: %s\n", name, dlerror());
+        std::exit(1);
+    }
+    Function function;
+    static_assert(sizeof(function) == sizeof(symbol));
+    std::memcpy(&function, &symbol, sizeof(function));
+    return function;
+}
+
+Api load_api(const char *path)
+{
+    void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (library == nullptr) {
+        std::fprintf(stderr, "failed to load %s: %s\n", path, dlerror());
+        std::exit(1);
+    }
+    return {
+        library,
+        load_symbol<Init>(library, "init_rs_char"),
+        load_symbol<Encode>(library, "encode_rs_char"),
+        load_symbol<Decode>(library, "decode_rs_char"),
+        load_symbol<Free>(library, "free_rs_char"),
+    };
+}
+
+[[noreturn]] void fail(const char *reason, const Params& p, int pattern)
+{
+    std::fprintf(stderr,
+        "%s: mm=%d poly=0x%x fcr=%d prim=%d roots=%d pad=%d pattern=%d\n",
+        reason, p.symsize, p.gfpoly, p.fcr, p.prim, p.roots, p.pad,
+        pattern);
+    std::exit(1);
+}
+
+void fill_data(std::vector<unsigned char>& data, int pattern, int mask)
+{
+    uint32_t state = 0x9e3779b9u ^ static_cast<uint32_t>(pattern);
+    for (size_t i = 0; i < data.size(); ++i) {
+        switch (pattern) {
+        case 0:
+            data[i] = 0;
+            break;
+        case 1:
+            data[i] = static_cast<unsigned char>(mask);
+            break;
+        case 2:
+            data[i] = static_cast<unsigned char>(i & mask);
+            break;
+        default:
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            data[i] = static_cast<unsigned char>(state & mask);
+            break;
+        }
+    }
+}
+
+void check_params(const Api& reference, const Api& candidate,
+        const Params& p)
+{
+    void *old_rs = reference.init(p.symsize, p.gfpoly, p.fcr, p.prim,
+        p.roots, p.pad);
+    void *new_rs = candidate.init(p.symsize, p.gfpoly, p.fcr, p.prim,
+        p.roots, p.pad);
+    if ((old_rs == nullptr) != (new_rs == nullptr)) {
+        fail("init result differs", p, -1);
+    }
+    if (old_rs == nullptr) {
+        return;
+    }
+
+    const int nn = (1 << p.symsize) - 1;
+    const int data_symbols = nn - p.roots - p.pad;
+    const int mask = nn;
+
+    for (int pattern = 0; pattern < 8; ++pattern) {
+        std::vector<unsigned char> data(data_symbols);
+        std::vector<unsigned char> old_parity(p.roots, 0xa5);
+        std::vector<unsigned char> new_parity(p.roots, 0x5a);
+        fill_data(data, pattern, mask);
+
+        reference.encode(old_rs, data.data(), old_parity.data());
+        candidate.encode(new_rs, data.data(), new_parity.data());
+        if (old_parity != new_parity) {
+            fail("parity differs", p, pattern);
+        }
+
+        std::vector<unsigned char> expected(data);
+        expected.insert(expected.end(), old_parity.begin(), old_parity.end());
+        std::vector<unsigned char> old_word(expected);
+        std::vector<unsigned char> new_word(expected);
+        const int errors = std::min(p.roots / 2, 4);
+        for (int error = 0; error < errors; ++error) {
+            const size_t position =
+                (static_cast<size_t>(error) * 53u + 7u) % expected.size();
+            const unsigned char delta = static_cast<unsigned char>(
+                (0x31u + static_cast<unsigned int>(error) * 17u) & mask);
+            old_word[position] ^= delta == 0 ? 1 : delta;
+            new_word[position] ^= delta == 0 ? 1 : delta;
+        }
+
+        const int old_result = reference.decode(old_rs, old_word.data(),
+            nullptr, 0);
+        const int new_result = candidate.decode(new_rs, new_word.data(),
+            nullptr, 0);
+        if (old_result != new_result || old_word != new_word ||
+                old_word != expected) {
+            fail("decode differs", p, pattern);
+        }
+    }
+
+    reference.free(old_rs);
+    candidate.free(new_rs);
+}
+
+}  // namespace
+
+int main()
+{
+    const Api reference = load_api(REFERENCE_LIBFEC);
+    const Api candidate = load_api(NEW_LIBFEC);
+    for (int root = 1; root < 255; ++root) {
+        check_params(reference, candidate, {8, 0x11d, 0, 1, root, 0});
+        if (root < 128 && root % 7 == 0) {
+            check_params(reference, candidate,
+                {8, 0x11d, 17, 1, root, 3});
+        }
+    }
+    check_params(reference, candidate, {8, 0x187, 112, 11, 32, 0});
+    check_params(reference, candidate, {7, 0x89, 0, 1, 16, 7});
+    check_params(reference, candidate, {6, 0x43, 0, 1, 8, 3});
+    check_params(reference, candidate, {5, 0x25, 0, 1, 4, 2});
+    check_params(reference, candidate, {4, 0x13, 0, 1, 2, 1});
+    check_params(reference, candidate, {3, 0x0b, 0, 1, 2, 0});
+    check_params(reference, candidate, {2, 0x07, 0, 1, 1, 0});
+
+    const std::array<Params, 8> invalid = {{
+        {-1, 0x11d, 0, 1, 2, 0},
+        {9, 0x11d, 0, 1, 2, 0},
+        {8, 0x11d, -1, 1, 2, 0},
+        {8, 0x11d, 256, 1, 2, 0},
+        {8, 0x11d, 0, 0, 2, 0},
+        {8, 0x11d, 0, 256, 2, 0},
+        {8, 0x11d, 0, 1, 255, 0},
+        {8, 0x11d, 0, 1, 2, 253},
+    }};
+    for (const Params& p : invalid) {
+        check_params(reference, candidate, p);
+    }
+
+    dlclose(candidate.library);
+    dlclose(reference.library);
+    std::puts("all differential checks passed");
+    return 0;
+}

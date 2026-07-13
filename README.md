@@ -1,3 +1,50 @@
+# libfec-cpp
+
+This repository keeps the complete C ABI of Phil Karn's libfec while replacing
+the generic 8-bit `encode_rs_char()` implementation with C++17.
+
+The encoder remains fully runtime-configurable: `symsize`, `gfpoly`, `fcr`,
+`prim`, `nroots`, and `pad` are all taken from `init_rs_char()`. There are no
+roots-specific templates, switches, intrinsics, or handwritten assembly.
+
+The main optimizations are:
+
+- a forward sliding parity window instead of one `memmove()` per data symbol;
+- a feedback-major product table built once by `init_rs_char()`;
+- a hot parity loop containing only two contiguous byte-array accesses and XOR,
+  allowing GCC and Clang to auto-vectorize it.
+
+The shared library has SONAME `libfec.so.0` and exports the same 84 symbols as
+the reference Linux library used by the test suite. The private codec object is
+opaque; handles must not be mixed between two different libfec builds.
+
+## Build and test
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j$(nproc)
+ctest --test-dir build --output-on-failure
+```
+
+Tests include:
+
+- a C program linked once against the system libfec and run unchanged with the
+  new `libfec.so.0` through `LD_LIBRARY_PATH`;
+- differential parity and correction checks against the system library across
+  multiple fields, generator polynomials, roots, padding, and data patterns;
+- exact ELF export-surface and SONAME comparison.
+
+Run the standalone encoder benchmark with:
+
+```sh
+./build/benchmarks/encode_benchmark
+```
+
+See [PERFORMANCE.md](PERFORMANCE.md) for the benchmark methodology and current
+results.
+
+## Upstream
+
 This is a version of Phil Karn's libfec with some Reed-Solomon decoder bug
 fixes applied, see [#1](/../../issues/1), [#2](/../../issues/2),
 [#4](/../../issues/4). The tests for the RS encoder and decoder are also
@@ -126,4 +173,3 @@ Added error checking, fixed alignment bug in SSE2 versions of Viterbi decoders c
 feclib version 2.1.1 June 6 2006
 Fix test/benchmark time measurement on Linux
 ```
-

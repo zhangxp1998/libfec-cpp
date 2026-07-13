@@ -1,0 +1,9 @@
+if(NOT DEFINED GENERATOR OR NOT DEFINED OUTPUT)
+    message(FATAL_ERROR "GENERATOR and OUTPUT are required")
+endif()
+
+execute_process(
+    COMMAND "${GENERATOR}"
+    OUTPUT_FILE "${OUTPUT}"
+    COMMAND_ERROR_IS_FATAL ANY
+)
